@@ -4,6 +4,16 @@ Review a Python change locally and see which findings appeared since your last b
 The scanner parses source without running the target. It returns a text summary, JSON
 evidence and SARIF 2.1.0 with SHA-256 sidecars. Findings require human review.
 
+## Quick start (PyPI)
+
+Install from [PyPI (`openaudit-cli`)](https://pypi.org/project/openaudit-cli/) with Python 3.11 or newer:
+
+    pip install openaudit-cli
+    openaudit-cli src --json before.json --sarif before.sarif
+    openaudit-cli --verify before.sarif
+    openaudit-cli src --baseline before.json --fail-on high
+
+
 ## Run a local scan
 
 Use Python 3.11 or newer. In a clean environment, install a reviewed local wheel with
@@ -55,3 +65,12 @@ Free includes local Python review and baseline checks under Apache-2.0. The opti
 Indie Pro edition costs $49 once. Org CI costs $199 per organization per year.
 Paid checks require a separate distribution. No registration is required for Free.
 No scan can guarantee security or certify compliance.
+
+## OpenAudit Pro
+
+For teams and CI pipelines that need extended AI/ML supply-chain and compliance checks verified offline via Ed25519 license keys:
+
+- **Indie Pro:** $49 one-time
+- **Org CI:** $199/year flat (unlimited developers, repositories, and CI runs)
+
+[Get OpenAudit Pro via Polar](https://buy.polar.sh/polar_cl_XDdit9sJyJTi5oywcVz5Qg1xLsYecSOepoffZ1oKmW0) — instant self-serve checkout with automated license delivery by email.
