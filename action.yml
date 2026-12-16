@@ -1,0 +1,110 @@
+name: 'OpenAudit Python & AI Security Scan'
+description: 'Review Python changes locally and verify SARIF without executing target code.'
+author: 'Jacob Bailey'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  target:
+    description: 'Directory or Python file inside the checked-out workspace'
+    required: false
+    default: '.'
+  sarif-output:
+    description: 'Report basename (.sarif) inside a private runner temp directory'
+    required: false
+    default: 'openaudit.sarif'
+  fail-on-findings:
+    description: 'Exit non-zero if new findings are detected (true/false)'
+    required: false
+    default: 'true'
+
+  baseline:
+    description: Optional prior OpenAudit JSON or SARIF file relative to workspace
+    required: false
+    default: ''
+  fail-on:
+    description: Lowest new severity to block
+    required: false
+    default: low
+outputs:
+  sarif:
+    description: Path on the current runner
+    value: ${{ steps.scan.outputs.file }}
+runs:
+  using: composite
+  steps:
+    - name: Require a prepared Python runner
+      shell: bash
+      run: python -IB -c 'import sys, venv, pip; sys.exit(sys.version_info < (3,11))'
+    - name: Install the action from its own distribution
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        test ! -e openaudit-env && test ! -L openaudit-env || exit 2
+        python -I -m venv "$RUNNER_TEMP/openaudit-env"
+        target="$GITHUB_ACTION_PATH"
+        "$RUNNER_TEMP/openaudit-env/bin/python" -I -m pip --isolated install --disable-pip-version-check --no-index --find-links "$RUNNER_TEMP/wheelhouse" "$target"
+    - name: Run source review and preserve the gate decision
+      id: scan
+      shell: bash
+      env:
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_SARIF: ${{ inputs.sarif-output }}
+        PRIOR: ${{ inputs.baseline }}
+        THRESHOLD: ${{ inputs.fail-on }}
+      run: |
+        set -euo pipefail
+        dir="$(mktemp -d "$RUNNER_TEMP/openaudit.XXXXXX")"
+        export INPUT_TARGET="${INPUT_TARGET:-.}"
+        sarif="${INPUT_SARIF:-openaudit.sarif}"
+        [[ "$sarif" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,90}\.sarif$ ]] || exit 2
+        "$RUNNER_TEMP/openaudit-env/bin/python" -IB -c '
+        import os, sys
+        from pathlib import Path
+        root = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+        raw = os.environ["INPUT_TARGET"]
+        rel = Path(raw)
+        full = root / rel
+        if not raw.isprintable() or rel.is_absolute() or ".." in rel.parts or ".git" in rel.parts:
+            sys.exit("Expected a local source target under the workspace")
+        if full.resolve(strict=True) != full or not (full.is_dir() or (full.is_file() and full.suffix == ".py")):
+            sys.exit("Invalid source target")
+        '
+        args=("$GITHUB_WORKSPACE/$INPUT_TARGET" --sarif "$dir/$sarif" --json "$dir/evidence.json" --fail-on "$THRESHOLD")
+        if [[ -n "$PRIOR" ]]; then
+          "$RUNNER_TEMP/openaudit-env/bin/python" -I -c '
+        import os, sys
+        from pathlib import Path
+        root = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+        child = Path(os.environ["PRIOR"])
+        full = root / child
+        if child.is_absolute() or ".." in child.parts or not full.is_file() or full.resolve() != full:
+            sys.exit("Expected a local baseline file under the workspace")
+        '
+          args+=(--baseline "$GITHUB_WORKSPACE/$PRIOR")
+        fi
+        status=0
+        cd "$RUNNER_TEMP"
+        "$RUNNER_TEMP/openaudit-env/bin/python" -I -m openaudit "${args[@]}" --output "$dir/summary.txt" || status=$?
+        if (( status > 1 )); then exit "$status"; fi
+        test -s "$dir/$sarif" && test -s "$dir/evidence.json"
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "file=$dir/$sarif" >> "$GITHUB_OUTPUT"
+        { echo '### OpenAudit change review'; tail -1 "$dir/summary.txt"; } >> "$GITHUB_STEP_SUMMARY"
+    - name: Check the local SARIF digest
+      shell: bash
+      env:
+        LOCAL_SARIF: ${{ steps.scan.outputs.file }}
+      run: '"$RUNNER_TEMP/openaudit-env/bin/python" -IB -m openaudit --verify "$LOCAL_SARIF"'
+    - name: Honor the scan gate after reporting
+      shell: bash
+      env:
+        GATE: ${{ steps.scan.outputs.status }}
+        INPUT_FAIL: ${{ inputs.fail-on-findings }}
+      run: |
+        set -euo pipefail
+        policy="${INPUT_FAIL-true}"
+        [[ "$policy" = true || "$policy" = false ]] || exit 2
+        [[ "$GATE" = 0 || ( "$GATE" = 1 && "$policy" = false ) ]]

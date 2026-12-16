@@ -1,0 +1,11 @@
+prune compat
+prune tools
+prune tests
+prune commercial
+prune .github
+prune .agents
+prune benchmarks
+exclude LICENSE-COMMERCIAL.md
+exclude src/openaudit/rules/pro_ai_framework.py
+exclude src/openaudit/report_soc2.py
+global-exclude *.key *.pem *.p12 *.env *.pyc
